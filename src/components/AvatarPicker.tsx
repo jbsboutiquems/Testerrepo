@@ -12,17 +12,19 @@ export function AvatarPicker({ value, onChange }: AvatarPickerProps) {
   async function handleFile(file?: File) {
     setError('');
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Choose an image file.');
-      return;
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      setError('That file is over 8 MB. Pick a smaller photo.');
-      return;
-    }
-
+    let bitmap: ImageBitmap | undefined;
     try {
-      const bitmap = await createImageBitmap(file);
+      const type = file.type.toLowerCase();
+      if (!type.startsWith('image/') || type.includes('svg')) {
+        setError('Choose a supported raster image file.');
+        return;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        setError('That file is over 8 MB. Pick a smaller photo.');
+        return;
+      }
+
+      bitmap = await createImageBitmap(file);
       const side = 512;
       const scale = Math.min(side / bitmap.width, side / bitmap.height, 1);
       const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -33,10 +35,12 @@ export function AvatarPicker({ value, onChange }: AvatarPickerProps) {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Image canvas is unavailable.');
       context.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close();
       onChange(canvas.toDataURL('image/webp', 0.82));
     } catch {
       setError('Could not read that image. Try another file.');
+    } finally {
+      bitmap?.close();
+      if (inputRef.current) inputRef.current.value = '';
     }
   }
 

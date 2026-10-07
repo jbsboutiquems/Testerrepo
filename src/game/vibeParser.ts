@@ -10,7 +10,7 @@ const RULES: Array<{ kind: Exclude<VibeKind, 'plain'>; terms: string[] }> = [
 ];
 
 export function parseVibe(input: string): VibeKind {
-  const normalized = input.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ');
+  const normalized = input.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ');
   return RULES.find(({ terms }) => terms.some((term) => normalized.includes(term)))?.kind ?? 'plain';
 }
 

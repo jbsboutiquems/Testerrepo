@@ -20,14 +20,20 @@ export function PassPanel({ onPass }: PassPanelProps) {
   async function verify(raw: string) {
     setWorking(true);
     setMessage('');
-    const result = await verifyTicketPass(raw, TICKET_PUBLIC_KEY);
-    setWorking(false);
-    setError(!result.ok);
-    if (result.ok) {
-      onPass(result.pass);
-      setMessage('Signature verified. Your seven-day road pass is active on this device.');
-    } else {
-      setMessage(result.reason);
+    try {
+      const result = await verifyTicketPass(raw, TICKET_PUBLIC_KEY);
+      setError(!result.ok);
+      if (result.ok) {
+        onPass(result.pass);
+        setMessage('Signature verified. Your seven-day road pass is active on this device.');
+      } else {
+        setMessage(result.reason);
+      }
+    } catch {
+      setError(true);
+      setMessage('The pass could not be verified in this browser.');
+    } finally {
+      setWorking(false);
     }
   }
 
@@ -36,8 +42,10 @@ export function PassPanel({ onPass }: PassPanelProps) {
     setWorking(true);
     setError(false);
     setMessage('Reading the QR image on this device…');
+    let bitmap: ImageBitmap | undefined;
     try {
-      const bitmap = await createImageBitmap(file);
+      if (file.type.toLowerCase().includes('svg')) throw new Error('Choose a raster image.');
+      bitmap = await createImageBitmap(file);
       const maxSide = 1800;
       const scale = Math.min(maxSide / Math.max(bitmap.width, bitmap.height), 1);
       const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -48,7 +56,6 @@ export function PassPanel({ onPass }: PassPanelProps) {
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('Image reader is unavailable.');
       context.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close();
       const image = context.getImageData(0, 0, width, height);
       const decoded = jsQR(image.data, width, height, { inversionAttempts: 'attemptBoth' });
       if (!decoded) {
@@ -65,6 +72,7 @@ export function PassPanel({ onPass }: PassPanelProps) {
       setMessage('Could not read that image. Try another photo or paste the pass JSON.');
       setWorking(false);
     } finally {
+      bitmap?.close();
       if (fileInput.current) fileInput.current.value = '';
     }
   }

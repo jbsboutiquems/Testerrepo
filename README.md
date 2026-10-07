@@ -6,7 +6,7 @@ Off*Script is a local-first field-test app for location-flavored detours, region
 
 ## What works in this prototype
 
-- **Regional Familiar map:** approximate radius checks for Biloxi, Kosciusko, Orange Grove, Gulfport, and Hattiesburg. A one-time browser or Android location check computes the nearest zone in memory and discards the coordinates; Android requests approximate location only, and a clearly labeled demo picker is available when location is off.
+- **Regional Familiar map:** approximate radius checks for Biloxi, Kosciusko, Orange Grove, Gulfport, and Hattiesburg. A one-time browser or Android check rounds the fix to a roughly 2 km grid before matching, includes reported accuracy when rejecting ambiguous boundaries, and discards the location data afterward. Android requests approximate location only; a clearly labeled demo picker is available when location is off.
 - **Local vibe parsing:** deterministic keyword rules for carnival, festival, opera, baseball, football, and hockey. It makes no network request.
 - **Seven-day road pass:** signed Ed25519 JSON passes can be verified offline against a public key configured by the developer. A separate preview button starts a seven-day local timer for testing; it is explicitly **not** a real or verified ticket.
 - **Separate identities:** the player's avatar is a resized local image; the Familiar has its own palette and mischief, warmth, and swamp sliders.
@@ -68,8 +68,8 @@ Only the public key belongs in the app. Keep the issuer's private signing key ou
 
 ## Data and privacy boundaries
 
-- App settings, the resized avatar, the active pass, and the local ballot live in this browser/WebView's `localStorage`. Use **Forget everything on this device** in the footer to erase them. Android backup is disabled.
-- Exact GPS coordinates are used only for the nearest-zone calculation and are not persisted. Region name may be saved as the selected game state. Android asks for approximate location only; the OS location provider may use platform services/network assistance.
+- App settings, the resized avatar, the active pass, and the local ballot live in this browser/WebView's `localStorage`. Use **Forget everything on this device** in the footer to erase them; if the browser refuses deletion, the app warns that site data must be cleared in browser settings. Android backup is disabled.
+- A requested location fix is rounded to a roughly 2 km grid before zone matching; its reported accuracy is included to avoid ambiguous boundaries. The app does not save coordinates, only the selected region. Android asks for approximate location only; the OS location provider may use platform services/network assistance.
 - The Android app has no `INTERNET` permission. No app runtime API calls or user-data uploads are implemented.
 - Tone text is transient component state and is not written into local storage.
 - Browser storage is not encrypted. Do not use the tone panel for sensitive diary entries or put secrets in app data.

@@ -25,7 +25,7 @@ export function validatePassPayload(payload: SignedTicketPass['payload'], now = 
   if (payload.version !== 1) return 'This pass version is not supported.';
   if (!FAMILIARS.some((region) => region.id === payload.regionId)) return 'This pass names an unknown region.';
   if (!Number.isSafeInteger(payload.issuedAt) || !Number.isSafeInteger(payload.expiresAt)) return 'The pass timestamps are malformed.';
-  if (!payload.nonce || payload.nonce.length > 128) return 'The pass identifier is malformed.';
+  if (typeof payload.nonce !== 'string' || !payload.nonce || payload.nonce.length > 128) return 'The pass identifier is malformed.';
   if (payload.expiresAt - payload.issuedAt !== SEVEN_DAYS_MS) return 'A ticket pass must be valid for exactly seven days.';
   if (payload.issuedAt > now + CLOCK_SKEW_MS) return 'This pass is not active yet.';
   if (payload.expiresAt <= now) return 'This pass has expired.';
@@ -42,6 +42,7 @@ export async function verifyTicketPass(
   now = Date.now(),
 ): Promise<PassVerification> {
   if (!publicKeyBase64.trim()) return { ok: false, reason: 'No ticket verification key is configured in this local build.' };
+  if (rawJson.length > 8192) return { ok: false, reason: 'The signed pass is larger than the 8 KB limit.' };
 
   let candidate: SignedTicketPass;
   try {
@@ -50,7 +51,7 @@ export async function verifyTicketPass(
     return { ok: false, reason: 'That is not valid ticket-pass JSON.' };
   }
 
-  if (!candidate || typeof candidate !== 'object' || !candidate.payload || typeof candidate.signature !== 'string') {
+  if (!candidate || typeof candidate !== 'object' || !candidate.payload || typeof candidate.payload !== 'object' || Array.isArray(candidate.payload) || typeof candidate.signature !== 'string') {
     return { ok: false, reason: 'The pass is missing its payload or signature.' };
   }
 

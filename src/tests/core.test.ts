@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceKm, findNearestRegion } from '../game/geoRadius';
+import { APPROXIMATE_GRID_UNCERTAINTY_KM, distanceKm, findNearestRegion, quantizeCoordinates } from '../game/geoRadius';
 import { parseVibe } from '../game/vibeParser';
 import { canonicalPassPayload, SEVEN_DAYS_MS, validatePassPayload, verifyTicketPass } from '../game/ticketPass';
 import { clearLocalData, createInitialState, formatRemaining, loadState, saveState, STORAGE_KEY } from '../storage';
@@ -34,6 +34,17 @@ describe('geographic Familiar zones', () => {
     expect(findNearestRegion({ latitude: 30.396, longitude: -88.8853 })?.region.id).toBe('biloxi');
   });
 
+  it('rounds fixes before matching and rejects uncertain boundaries', () => {
+    const approximate = quantizeCoordinates({ latitude: 30.396, longitude: -88.8853 });
+    expect(approximate).toEqual({ latitude: 30.4, longitude: -88.88 });
+    expect(findNearestRegion(approximate, APPROXIMATE_GRID_UNCERTAINTY_KM)?.region.id).toBe('biloxi');
+    expect(findNearestRegion(approximate, Number.POSITIVE_INFINITY)).toBeNull();
+    const overlappingZonesMidpoint = { latitude: 30.3827, longitude: -89.07565 };
+    expect(findNearestRegion(overlappingZonesMidpoint, APPROXIMATE_GRID_UNCERTAINTY_KM)).toBeNull();
+    const nearBiloxiBoundary = { latitude: 30.396 + 11.5 / 111.195, longitude: -88.8853 };
+    expect(findNearestRegion(nearBiloxiBoundary, APPROXIMATE_GRID_UNCERTAINTY_KM)).toBeNull();
+  });
+
   it('does not invent a regional match outside the configured circles', () => {
     expect(findNearestRegion({ latitude: 40.7128, longitude: -74.006 })).toBeNull();
   });
@@ -42,6 +53,7 @@ describe('geographic Familiar zones', () => {
 describe('local vibe parsing', () => {
   it.each([
     ['king cake parade', 'carnival'],
+    ['KING CAKE PARADE', 'carnival'],
     ['late-night art walk', 'festival'],
     ['opera at the hall', 'opera'],
     ['Zamboni on the rink', 'hockey'],
@@ -63,12 +75,17 @@ describe('offline seven-day passes', () => {
   it('rejects expired passes and unknown regions', () => {
     expect(validatePassPayload({ ...validPayload, issuedAt: now - SEVEN_DAYS_MS - 1, expiresAt: now - 1 }, now)).toContain('expired');
     expect(validatePassPayload({ ...validPayload, regionId: 'unknown' as SignedTicketPass['payload']['regionId'] }, now)).toContain('unknown region');
+    expect(validatePassPayload({ ...validPayload, nonce: 123 as unknown as string }, now)).toContain('identifier is malformed');
   });
 
   it('requires a configured public key for signed-pass verification', async () => {
     await expect(verifyTicketPass('{"payload":{},"signature":"x"}', '', now)).resolves.toEqual({
       ok: false,
       reason: 'No ticket verification key is configured in this local build.',
+    });
+    await expect(verifyTicketPass('x'.repeat(8193), 'configured-key', now)).resolves.toEqual({
+      ok: false,
+      reason: 'The signed pass is larger than the 8 KB limit.',
     });
   });
 
@@ -131,11 +148,31 @@ describe('device-local state', () => {
     expect(loadState(storage).pass?.signedJson).toBe(signedJson);
   });
 
+  it('degrades safely when accessing browser storage throws', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() { throw new Error('Storage is blocked by browser settings.'); },
+    });
+    try {
+      expect(loadState()).toEqual(createInitialState());
+      expect(saveState(createInitialState())).toBe(false);
+      expect(clearLocalData()).toBe(false);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
+  });
+
+  it('reports when browser storage refuses to erase local data', () => {
+    expect(clearLocalData({ removeItem() { throw new Error('Storage is read-only.'); } })).toBe(false);
+  });
+
   it('removes only the app’s local key and formats remaining time', () => {
     const storage = new MemoryStorage();
     saveState(createInitialState(), storage);
     expect(formatRemaining(14 * 60 * 60_000)).toBe('14h 0m 0s');
-    clearLocalData(storage);
+    expect(clearLocalData(storage)).toBe(true);
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 });

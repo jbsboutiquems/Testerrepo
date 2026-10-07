@@ -6,7 +6,18 @@ export interface Coordinates {
   longitude: number;
 }
 
+export const APPROXIMATE_GRID_STEP_DEGREES = 0.02;
+export const APPROXIMATE_GRID_UNCERTAINTY_KM = 1.5;
+
 const EARTH_RADIUS_KM = 6371.0088;
+
+export function quantizeCoordinates(coordinates: Coordinates): Coordinates {
+  const roundToGrid = (value: number) => Number((Math.round(value / APPROXIMATE_GRID_STEP_DEGREES) * APPROXIMATE_GRID_STEP_DEGREES).toFixed(2));
+  return {
+    latitude: roundToGrid(coordinates.latitude),
+    longitude: roundToGrid(coordinates.longitude),
+  };
+}
 
 export function distanceKm(from: Coordinates, to: Coordinates): number {
   const radians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -25,15 +36,27 @@ export interface RegionMatch {
   distanceKm: number;
 }
 
-export function findNearestRegion(coordinates: Coordinates): RegionMatch | null {
-  const nearest = FAMILIARS.map((region) => ({
+export function findNearestRegion(coordinates: Coordinates, uncertaintyRadiusKm = 0): RegionMatch | null {
+  const allMatches = FAMILIARS.map((region) => ({
     region,
     distanceKm: distanceKm(coordinates, region.coordinates),
-  }))
-    .filter(({ region, distanceKm: distance }) => distance <= region.radiusKm)
-    .sort((left, right) => left.distanceKm - right.distanceKm)[0];
+  })).sort((left, right) => left.distanceKm - right.distanceKm);
+  const eligible = allMatches.filter(({ region, distanceKm: distance }) => distance <= region.radiusKm);
+  const nearest = eligible[0];
+  if (!nearest) return null;
 
-  return nearest ?? null;
+  if (!Number.isFinite(uncertaintyRadiusKm) || uncertaintyRadiusKm < 0) return null;
+  const uncertainty = uncertaintyRadiusKm;
+  if (uncertainty === 0) return nearest;
+  if (nearest.distanceKm + uncertainty > nearest.region.radiusKm) return null;
+
+  const boundaryIsAmbiguous = allMatches.some(({ region, distanceKm: distance }) =>
+    region.id !== nearest.region.id &&
+    distance - nearest.distanceKm <= 2 * uncertainty &&
+    distance - uncertainty <= region.radiusKm,
+  );
+
+  return boundaryIsAmbiguous ? null : nearest;
 }
 
 export function describeDistance(kilometers: number): string {

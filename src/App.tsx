@@ -8,10 +8,10 @@ import { AvatarPicker } from './components/AvatarPicker';
 import { FamiliarBallot } from './components/FamiliarBallot';
 import { FamiliarCreator } from './components/FamiliarCreator';
 import { PassPanel } from './components/PassPanel';
-import { describeDistance, findNearestRegion } from './game/geoRadius';
+import { APPROXIMATE_GRID_UNCERTAINTY_KM, describeDistance, findNearestRegion, quantizeCoordinates } from './game/geoRadius';
 import { verifyTicketPass } from './game/ticketPass';
 import { parseVibe, vibeLabel } from './game/vibeParser';
-import { clearLocalData, formatRemaining, isPassActive, loadState, saveState } from './storage';
+import { clearLocalData, createInitialState, formatRemaining, isPassActive, loadState, saveState } from './storage';
 import type { AppState, LocalPass, RegionId, TabId } from './types';
 
 const TABS: Array<{ id: TabId; label: string; symbol: string }> = [
@@ -110,15 +110,19 @@ export default function App() {
     setLocationMessage('');
   }
 
-  function applyCoordinates(latitude: number, longitude: number) {
-    const match = findNearestRegion({ latitude, longitude });
+  function applyCoordinates(latitude: number, longitude: number, accuracyMeters = 0) {
+    const approximate = quantizeCoordinates({ latitude, longitude });
+    const reportedAccuracyKm = Number.isFinite(accuracyMeters) && accuracyMeters >= 0
+      ? accuracyMeters / 1000
+      : Number.POSITIVE_INFINITY;
+    const match = findNearestRegion(approximate, APPROXIMATE_GRID_UNCERTAINTY_KM + reportedAccuracyKm);
     if (!match) {
       setLocationError(true);
-      setLocationMessage('No Familiar zone is close enough yet. Your coordinates were checked once and discarded.');
+      setLocationMessage('The rounded fix was outside a Familiar zone or too close to a boundary to choose safely. Location data was discarded; pick a demo region if you know where you are.');
       return;
     }
     patchState({ selectedRegionId: match.region.id });
-    setLocationMessage(`${match.region.city} found — ${describeDistance(match.distanceKm)}. Exact coordinates were discarded.`);
+    setLocationMessage(`${match.region.city} approximate zone selected — ${describeDistance(match.distanceKm)} from the rounded fix. Precise coordinates were rounded to a ~2 km grid and discarded.`);
   }
 
   function requestWebLocation() {
@@ -128,7 +132,7 @@ export default function App() {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => applyCoordinates(coords.latitude, coords.longitude),
+      ({ coords }) => applyCoordinates(coords.latitude, coords.longitude, coords.accuracy),
       (error) => {
         setLocationError(true);
         const messages: Record<number, string> = {
@@ -157,7 +161,7 @@ export default function App() {
         return;
       }
       const position = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 10_000 });
-      applyCoordinates(position.coords.latitude, position.coords.longitude);
+      applyCoordinates(position.coords.latitude, position.coords.longitude, position.coords.accuracy);
     } catch {
       setLocationError(true);
       setLocationMessage('Approximate location is unavailable. Try again or choose a demo region instead.');
@@ -172,16 +176,11 @@ export default function App() {
 
   function forgetEverything() {
     if (!window.confirm('Erase your avatar, Familiar settings, local passes, and ballot from this device?')) return;
-    clearLocalData();
-    setState({
-      schemaVersion: 1,
-      selectedRegionId: null,
-      avatarDataUrl: null,
-      sliders: { mischief: 68, warmth: 55, swamp: 82 },
-      pass: null,
-      suggestions: [],
-    });
-    setNotice('Local data erased. The blank starter state is ready.');
+    const persistedDataCleared = clearLocalData();
+    setState(createInitialState());
+    setNotice(persistedDataCleared
+      ? 'Local data erased. The blank starter state is ready.'
+      : 'The app cleared its in-memory state, but browser storage refused deletion. Remove this site’s stored data in browser settings to ensure it is erased.');
   }
 
   const bannerMessage = activePass
@@ -250,7 +249,7 @@ export default function App() {
             <section className="panel field-panel">
               <div className="panel-heading">
                 <div><span className="eyebrow">YOUR NEAREST NONSENSE</span><h2>{regionId ? `${familiar.city}, ${familiar.state}` : 'Pick a patch of ground.'}</h2>
-                  <p>{regionId ? familiar.greeting : 'Choose a demo region or allow one GPS check. Exact coordinates stay in memory, then vanish.'}</p>
+                  <p>{regionId ? familiar.greeting : 'Choose a demo region or allow one approximate zone check. The app rounds the fix to a ~2 km grid before matching.'}</p>
                 </div>
                 <span className="field-index">MAP<br /><strong>01</strong></span>
               </div>
@@ -276,7 +275,7 @@ export default function App() {
                 </label>
                 {activePass && <p className="field-help">The road pass pins {FAMILIAR_BY_ID[activePass.regionId].city} until its timer ends.</p>}
                 {locationMessage && <p className={`location-message${locationError ? ' error' : ''}`} role="status">{locationMessage}</p>}
-                <p className="privacy-note compact"><span aria-hidden="true">◉</span><span>Approximate zones only. No map SDK, location history, or location upload.</span></p>
+                <p className="privacy-note compact"><span aria-hidden="true">◉</span><span>Location is rounded to a ~2 km grid before matching, then discarded. No map SDK, history, or upload.</span></p>
               </div>
               <div className="vibe-strip">
                 <label htmlFor="vibe-text"><span className="eyebrow">WHAT KIND OF DAY IS THIS?</span><input id="vibe-text" value={vibeInput} onChange={(event) => setVibeInput(event.currentTarget.value)} placeholder="parade, opera, ballgame… or leave it blank" /></label>

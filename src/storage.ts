@@ -5,6 +5,14 @@ export const STORAGE_KEY = 'offscript.lifeos.v1';
 
 export const DEFAULT_SLIDERS: FamiliarSliders = { mischief: 68, warmth: 55, swamp: 82 };
 
+function getDefaultStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createInitialState(): AppState {
   return {
     schemaVersion: 1,
@@ -92,7 +100,7 @@ function sanitizeState(value: unknown): AppState {
   };
 }
 
-export function loadState(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): AppState {
+export function loadState(storage: Pick<Storage, 'getItem'> | undefined = getDefaultStorage()): AppState {
   if (!storage) return createInitialState();
   try {
     const raw = storage.getItem(STORAGE_KEY);
@@ -102,7 +110,7 @@ export function loadState(storage: Pick<Storage, 'getItem'> | undefined = global
   }
 }
 
-export function saveState(state: AppState, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): boolean {
+export function saveState(state: AppState, storage: Pick<Storage, 'setItem'> | undefined = getDefaultStorage()): boolean {
   if (!storage) return false;
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -112,8 +120,14 @@ export function saveState(state: AppState, storage: Pick<Storage, 'setItem'> | u
   }
 }
 
-export function clearLocalData(storage: Pick<Storage, 'removeItem'> | undefined = globalThis.localStorage): void {
-  storage?.removeItem(STORAGE_KEY);
+export function clearLocalData(storage: Pick<Storage, 'removeItem'> | undefined = getDefaultStorage()): boolean {
+  try {
+    if (!storage) return false;
+    storage?.removeItem(STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isPassActive(pass: LocalPass | null, now = Date.now()): boolean {

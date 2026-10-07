@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package org.offscript.lifeos;
 
 import static org.junit.Assert.*;
 
